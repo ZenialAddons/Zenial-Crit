@@ -250,9 +250,11 @@ local function selectLines(state, fam, root, extra, late)
         if not root.swing then return strikeLines(state, at, to) end
         return freeLines(state, at, to, "SPELL_DAMAGE", "SPELL_MISSED", at + LINE_MISS_TAIL)
     end
+    -- A shaman's own totem from Stormstrike: its extra attack is the first spell line after Stormstrike's own.
+    if fam == "totem" and not root.swing then return strikeLines(state, at, to) end
     extra = extra or extraSwing(state, root)
     if extra then return swingLines(state, extra) end
-    -- A shaman's own totem: its extra attack is a spell line; the weapon took its strikes first.
+    -- A shaman's own totem: its extra attack is a spell line; the weapon took the strikes after it.
     if fam == "totem" then return freeLines(state, at, to, "SPELL_DAMAGE", "SPELL_MISSED", at + LINE_MISS_TAIL) end
     return {}
 end
@@ -261,7 +263,7 @@ end
 local function attachLines(state, result, root, extra, late)
     result.late = late == true or nil
     if not state.wantLines then result.note = "lines_off"; return end
-    if type(root) ~= "table" or (not root.swing and result.family ~= "weapon") then
+    if type(root) ~= "table" or (not root.swing and result.family ~= "weapon" and result.family ~= "totem") then
         result.note = "no_swing_root"
         return
     end
@@ -269,14 +271,16 @@ local function attachLines(state, result, root, extra, late)
     local list = selectLines(state, fam, root, extra, late)
     result.lineCount = #list
     if fam == "weapon" then
-        -- A totem proc on the same swing writes one more spell line (a shaman's own totem).
-        local most = STRIKES_MAX
+        -- A totem proc on the same swing writes one more spell line (a shaman's own totem), and it comes first: measured
+        -- 2026-11-29 (Stormstrike, then "Windfury Totem" 199, then the weapon's 446 and 223). The weapon takes the
+        -- strikes after it and leaves the first line to the totem; a single line is the totem's.
+        local skip = 0
         for _, candidate in ipairs(state.candidates) do
-            if candidate.family == "totem" and candidate.anchor == root then most = STRIKES_MAX + 1 end
+            if candidate.family == "totem" and candidate.anchor == root then skip = 1 end
         end
-        if #list >= 1 and #list <= most then
+        if #list >= 1 + skip and #list <= STRIKES_MAX + skip then
             picked = {}
-            for index = 1, math.min(#list, STRIKES_MAX) do picked[#picked + 1] = list[index] end
+            for index = 1 + skip, math.min(#list, STRIKES_MAX + skip) do picked[#picked + 1] = list[index] end
         end
     elseif #list == 1 then
         picked = list
@@ -418,7 +422,7 @@ end
 local function rearm(state, candidate)
     local anchor = candidate.anchor
     if not state.wantLines or candidate.due == nil or candidate.late or type(anchor) ~= "table"
-        or (not anchor.swing and candidate.family ~= "weapon") or anchor.at + LINE_MISS_TAIL <= candidate.due
+        or (not anchor.swing and candidate.family ~= "weapon" and candidate.family ~= "totem") or anchor.at + LINE_MISS_TAIL <= candidate.due
         or #selectLines(state, candidate.family, anchor, nil, false) > 0 then return false end
     candidate.late, candidate.due = true, anchor.at + LINE_MISS_TAIL
     return true
