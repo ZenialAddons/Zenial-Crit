@@ -670,6 +670,7 @@ function app:HandleSwing(duration, hand)
     if not test and not (self.observeWeapon or self.observeTotem or self.watchPlateExtra) then return false end
     local now = api:Time()
     if not now then return false end
+    api:Diagnostic("swing", hand)
     -- The client writes lines only while its filtered events are on; a swing starts the fight.
     if self.logLinesReady then self.logLines:KeepLines(true) end
     if test and hand == 0 then
@@ -691,6 +692,7 @@ function app:HandleSpellcast(unit, _, spellID)
         return false
     end
     local now = api:Time()
+    api:Diagnostic("cast", spellID)
     if test then
         self:LogSpell(spellID, now or 0, "cast")
         test.seenCast[spellID] = true
@@ -727,6 +729,8 @@ function app:HandleLogLine(text, r, g, b, order)
     if not kind then return false end
     local now = api:Time()
     if not now then return false end
+    -- the kind only: the line itself stays opaque
+    api:Diagnostic("log_line", kind)
     NS.Procs.OnLogLine(self.procState, now, kind, text)
     return true
 end
