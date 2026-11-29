@@ -685,7 +685,12 @@ local function cooldownRejection(state, now, spellID, active, onGCD)
     if previous and previous.at and now < previous.at then return "out_of_order" end
     local tracked = (previous and previous.tracked) or (active == true and onGCD == false)
     state.cooldowns[spellID] = {at = now, active = active, tracked = tracked}
-    if active == true and previous and previous.active == true then return "cooldown_active" end
+    -- Not for the totem: the client reports its proc's cooldown as active from one proc to the next (measured
+    -- 2026-11-29: every totem proc with a swing and its extra line in the frame came as "still active"); the swing
+    -- in the window, the cast guard and the gap still apply.
+    if active == true and previous and previous.active == true and family[spellID] ~= "totem" then
+        return "cooldown_active"
+    end
     if active == false and tracked then
         return previous.active == true and "cooldown_end" or "cooldown_inactive"
     end
