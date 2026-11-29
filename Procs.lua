@@ -136,10 +136,27 @@ local function anchorFits(anchorAt, cooldownAt, lag)
     return anchorAt >= cooldownAt - lag - EPSILON and anchorAt <= cooldownAt + SWING_LEAD + EPSILON
 end
 
+-- The anchor of an event: the latest one at or before it (the hit that triggered the proc, measured a few ms
+-- before the event; a Stormstrike 0.18 s earlier is not it), else the first one up to SWING_LEAD after it.
+local function nearestAnchor(state, at, lag)
+    local before, after
+    for _, anchor in ipairs(state.anchors) do
+        if anchor.targetRef and anchorFits(anchor.at, at, lag) then
+            if anchor.at <= at + EPSILON then
+                if not before or anchor.at >= before.at then before = anchor end
+            elseif not after then
+                after = anchor
+            end
+        end
+    end
+    return before or after
+end
+
 local function addCandidate(state, fam, cooldown)
     local lag = window(fam)
-    for _, anchor in ipairs(state.anchors) do
-        if anchor.targetRef and anchorFits(anchor.at, cooldown.at, lag) then
+    local anchor = nearestAnchor(state, cooldown.at, lag)
+    do
+        if anchor then
             if #state.candidates + #state.evidence >= MAX_OPEN then
                 queueDecision(state, fam, "rejected", "queue_full")
             else
@@ -155,7 +172,6 @@ local function addCandidate(state, fam, cooldown)
                     anchor = anchor,
                 }
             end
-            return
         end
     end
 end
@@ -212,10 +228,26 @@ end
 
 -- The lines a card of this family would choose from (one selection for the wait check and attachLines).
 -- A re-armed (late) card accepts damage lines up to the miss tail.
+-- Windfury Weapon from Stormstrike: the spell lines from the cast on in log order, the cast's own marked lines included.
+-- The first is Stormstrike's own and is left out: measured in the game, Stormstrike alone writes one line, and with a
+-- proc its line comes first and the strike lines follow (the line right before the strikes is the trigger).
+local function strikeLines(state, at, to)
+    local list, own = {}, false
+    for _, entry in ipairs(state.lines) do
+        if not entry.used and entry.at >= at - EPSILON and (not entry.cast or entry.castAt == at)
+            and ((entry.kind == "SPELL_DAMAGE" and entry.at <= to + EPSILON)
+                or (entry.kind == "SPELL_MISSED" and entry.at <= at + LINE_MISS_TAIL + EPSILON)) then
+            if own then list[#list + 1] = entry else own = true end
+        end
+    end
+    return list
+end
+
 local function selectLines(state, fam, root, extra, late)
     local at = root.at
     local to = at + (late and LINE_MISS_TAIL or LINE_TAIL)
     if fam == "weapon" then
+        if not root.swing then return strikeLines(state, at, to) end
         return freeLines(state, at, to, "SPELL_DAMAGE", "SPELL_MISSED", at + LINE_MISS_TAIL)
     end
     extra = extra or extraSwing(state, root)
@@ -229,7 +261,10 @@ end
 local function attachLines(state, result, root, extra, late)
     result.late = late == true or nil
     if not state.wantLines then result.note = "lines_off"; return end
-    if type(root) ~= "table" or not root.swing then result.note = "no_swing_root"; return end
+    if type(root) ~= "table" or (not root.swing and result.family ~= "weapon") then
+        result.note = "no_swing_root"
+        return
+    end
     local fam, picked = result.family, nil
     local list = selectLines(state, fam, root, extra, late)
     result.lineCount = #list
@@ -382,8 +417,8 @@ end
 -- A due card with no line yet waits once more, up to the miss tail.
 local function rearm(state, candidate)
     local anchor = candidate.anchor
-    if not state.wantLines or candidate.due == nil or candidate.late or type(anchor) ~= "table" or not anchor.swing
-        or anchor.at + LINE_MISS_TAIL <= candidate.due
+    if not state.wantLines or candidate.due == nil or candidate.late or type(anchor) ~= "table"
+        or (not anchor.swing and candidate.family ~= "weapon") or anchor.at + LINE_MISS_TAIL <= candidate.due
         or #selectLines(state, candidate.family, anchor, nil, false) > 0 then return false end
     candidate.late, candidate.due = true, anchor.at + LINE_MISS_TAIL
     return true
@@ -612,7 +647,7 @@ function P.OnLogLine(state, now, kind, line)
             state.castMark = nil
         end
     end
-    lines[#lines + 1] = {at = now, kind = kind, line = line, cast = cast,
+    lines[#lines + 1] = {at = now, kind = kind, line = line, cast = cast, castAt = cast and now or nil,
         after = swing and swing.at == now and swing or nil}
 end
 
