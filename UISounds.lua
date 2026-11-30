@@ -181,7 +181,14 @@ function Sounds.BuildLibrary(view, frame, width)
     across(view.customHint, 0, 34)
     text(frame, "caption", "muted", 0, -42, 100):SetText(tr("Search"))
     view.soundSearch = Form.Edit(frame, {width = 220, maxLetters = 60, live = true, tr = tr,
-        set = function() view:UpdateCatalog() end})
+        set = function()
+            -- Typing updates the list once, shortly after the last key.
+            local timer = _G.C_Timer
+            if not (timer and timer.After) then view:UpdateCatalog(); return end
+            view.searchSeq = (view.searchSeq or 0) + 1
+            local seq = view.searchSeq
+            timer.After(.2, function() if view.searchSeq == seq then view:UpdateCatalog() end end)
+        end})
     view.soundSearch:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -60)
     view.sourceButtons = {}
     for i, spec in ipairs({{"all", "All"}, {"builtin", "Included"}, {"custom", "Own sounds"}, {"shared", "SharedMedia"}}) do

@@ -52,6 +52,16 @@ local function sanitizeList(values, sorter)
     return result
 end
 
+-- Inserts into a list that is already ordered by `before`; the result equals appending and sorting.
+local function insertOrdered(list, item, before)
+    local low, high = 1, #list + 1
+    while low < high do
+        local middle = math.floor((low + high) / 2)
+        if before(list[middle], item) then low = middle + 1 else high = middle end
+    end
+    table.insert(list, low, item)
+end
+
 local function listFields(kind)
     if kind == "heal" then return "healTop", "healRecent", "healRecords" end
     return "top", "recent", "records"
@@ -71,7 +81,12 @@ local function sanitizeRecords(values)
     return result
 end
 
-function H.Sanitize(input)
+local EXPIRE_SECONDS = 180 * 86400
+
+-- `now` (epoch seconds) and `currentKey` are optional. With `now`, a character whose newest entry
+-- (or first-seen time, `seenAt`) is older than 180 days is dropped; the current character stays.
+function H.Sanitize(input, now, currentKey)
+    if not finite(now) then now = nil end
     input = type(input) == "table" and input or {}
     local result = {
         schema = 4,
@@ -93,24 +108,36 @@ function H.Sanitize(input)
                     healRecent = sanitizeList(value.healRecent, newer),
                     healRecords = sanitizeRecords(value.healRecords),
                 }
-                for _, list in ipairs({bucket.top, bucket.recent, bucket.healTop, bucket.healRecent}) do
-                    for _, saved in ipairs(list) do highestID = math.max(highestID, saved.id) end
+                if now then
+                    -- Without a saved time the newest entry counts; a character without entries starts at `now`.
+                    local newest = math.max(bucket.recent[1] and bucket.recent[1].at or 0,
+                        bucket.healRecent[1] and bucket.healRecent[1].at or 0)
+                    local seenAt = finite(value.seenAt) and value.seenAt > 0 and math.min(math.floor(value.seenAt), now)
+                        or (newest > 0 and math.min(newest, now) or now)
+                    if key == currentKey then seenAt = now end
+                    bucket.seenAt = seenAt
+                    if key ~= currentKey and math.max(seenAt, newest) < now - EXPIRE_SECONDS then bucket = nil end
                 end
-                -- Version 2 had no per-school comparison records. Build them from
-                -- both retained lists so a pre-existing best value is never lost.
-                for _, list in ipairs({bucket.top, bucket.recent}) do
-                    for _, saved in ipairs(list) do
-                        local school = tostring(saved.school)
-                        bucket.records[school] = math.max(bucket.records[school] or 0, saved.amount)
+                if bucket then
+                    for _, list in ipairs({bucket.top, bucket.recent, bucket.healTop, bucket.healRecent}) do
+                        for _, saved in ipairs(list) do highestID = math.max(highestID, saved.id) end
                     end
-                end
-                for _, list in ipairs({bucket.healTop, bucket.healRecent}) do
-                    for _, saved in ipairs(list) do
-                        local school = tostring(saved.school)
-                        bucket.healRecords[school] = math.max(bucket.healRecords[school] or 0, saved.amount)
+                    -- Version 2 had no per-school comparison records. Build them from
+                    -- both retained lists so a pre-existing best value is never lost.
+                    for _, list in ipairs({bucket.top, bucket.recent}) do
+                        for _, saved in ipairs(list) do
+                            local school = tostring(saved.school)
+                            bucket.records[school] = math.max(bucket.records[school] or 0, saved.amount)
+                        end
                     end
+                    for _, list in ipairs({bucket.healTop, bucket.healRecent}) do
+                        for _, saved in ipairs(list) do
+                            local school = tostring(saved.school)
+                            bucket.healRecords[school] = math.max(bucket.healRecords[school] or 0, saved.amount)
+                        end
+                    end
+                    result.characters[key] = bucket
                 end
-                result.characters[key] = bucket
             end
         end
     end
@@ -143,12 +170,10 @@ function H.Record(store, key, characterName, value, kind)
     bucket[recentField] = type(bucket[recentField]) == "table" and bucket[recentField] or {}
     bucket[recordsField] = type(bucket[recordsField]) == "table" and bucket[recordsField] or {}
 
-    bucket[recentField][#bucket[recentField] + 1] = entry(clean)
-    table.sort(bucket[recentField], newer)
+    insertOrdered(bucket[recentField], entry(clean), newer)
     while #bucket[recentField] > MAX_ENTRIES do table.remove(bucket[recentField]) end
 
-    bucket[topField][#bucket[topField] + 1] = entry(clean)
-    table.sort(bucket[topField], higher)
+    insertOrdered(bucket[topField], entry(clean), higher)
     while #bucket[topField] > MAX_ENTRIES do table.remove(bucket[topField]) end
     return true
 end

@@ -187,7 +187,9 @@ end
 function app:HistoryChanged()
     ZenialCritHistoryDB = self.history
     for _, view in ipairs(self.views) do
-        if view.RefreshHistory then view:RefreshHistory() end
+        -- A hidden page is rebuilt when it is opened (Window refreshes the current page on show).
+        local page = view.historyPage
+        if view.RefreshHistory and page and page:IsVisible() then view:RefreshHistory() end
     end
 end
 
@@ -229,7 +231,7 @@ function app:BeginTest()
     if log.test or not log.active or api:InCombat() then return false end
     log.test = {startedAt = api:Time() or 0, swings = 0, unreadableCasts = 0, unreadableCooldowns = 0,
         weapon = familyCounters(), totem = familyCounters(), timeline = {}, entries = 0, pending = {}, seenCast = {}}
-    self.procState = NS.Procs.NewState()
+    self:ResetProcState(false)
     return true
 end
 
@@ -845,7 +847,7 @@ function app:Init()
     self:UpdateSituation()
     api:ApplyDamageFont(self.db.critFont)
     ZenialComixDB = nil
-    self.history = NS.History.Sanitize(ZenialCritHistoryDB)
+    self.history = NS.History.Sanitize(ZenialCritHistoryDB, api:Epoch(), self.characterKey)
     ZenialCritHistoryDB = self.history
     self.effects = NS.Effects.New(api)
     self.logLines = NS.LogLines.New(_G, self.root.logBackup)
