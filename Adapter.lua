@@ -6,12 +6,12 @@ function Adapter.New(env)
     local A = {env = env, handles = {}, nameplateCache = {}, nameplateGenerations = {}, nameplateUnits = {},
         procBindings = {}, procGeneration = 0}
 
-    -- Opt-in trace, routed through the DevLogger's bounded, secret-aware encoder.
+    -- Opt-in trace, routed through the ZENIAL Utility log's bounded, secret-aware encoder.
     function A:Diagnostic(stage, ...)
-        local logger = env.ZenialDevLogger
-        if type(logger) ~= "table" or not logger.db or logger.running ~= true
-            or logger.mode ~= "crit" or type(logger.Add) ~= "function" then return end
-        pcall(logger.Add, "CRIT_TRACE", stage, ...)
+        local log = env.ZenialLog
+        if type(log) ~= "table" or type(log.Active) ~= "function" or type(log.Write) ~= "function"
+            or log.Active("crit") ~= true then return end
+        pcall(log.Write, "crit", "CRIT_TRACE", stage, ...)
     end
 
     function A:NameplateRead(label, fn, ...)
@@ -591,8 +591,8 @@ function Adapter.New(env)
     end
 
     function A:NameplateContext(victimGUID)
-        local logger = env.ZenialDevLogger
-        self.traceNameplate = type(logger) == "table" and logger.running == true and logger.mode == "crit"
+        local log = env.ZenialLog
+        self.traceNameplate = type(log) == "table" and type(log.Active) == "function" and log.Active("crit") == true
         self:Diagnostic("anchor_begin", victimGUID)
         -- Only a kill can belong to another plate than the target: crits and previews skip the full scan.
         if victimGUID then self:ScanNameplates() end

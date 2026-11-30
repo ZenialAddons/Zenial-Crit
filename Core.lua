@@ -16,7 +16,7 @@ local function procPlateChanged(unit, plate)
     if app.procPlate then app.procPlate:Invalidate(unit, plate) end
 end
 
-local VERSION = "2.4.1-beta.1"
+local VERSION = "2.5.0-alpha.1"
 app.version = VERSION
 
 -- Reports an occurrence to ZENIAL Community when it is loaded; stays silent without it, with another API
@@ -893,6 +893,11 @@ end
 
 frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
+        -- ZENIAL Utility loads after Crit, so its log API only exists from login on.
+        local log = _G.ZenialLog
+        if type(log) == "table" and type(log.RegisterCategory) == "function" then
+            pcall(log.RegisterCategory, {id = "crit", title = {"Crit", "Crit"}, owner = "ZenialCrit"})
+        end
         app:Init()
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if app.initialized then app:HandleCooldown(...) end

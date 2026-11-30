@@ -2,7 +2,7 @@ local _, NS = ...
 local T, K, I = NS.Theme, NS.Kit, NS.Locale
 local Form = NS.Form
 local function tr(value) return I.Text(value) end
--- Procs page: own spell triggers, class hint and the recording of the ZenialDevLogger.
+-- Procs page: own spell triggers, class hint and the recording of ZENIAL Utility.
 local Page = {}
 NS.UIPageProcs = Page
 
@@ -92,17 +92,22 @@ function Page.Build(view, form, page)
     end
 
     local function logger()
-        local l = api.env.ZenialDevLogger
-        if type(l) == "table" and type(l.StartProc) == "function" and type(l.Stop) == "function" and type(l.ProcSummary) == "function" then return l end
+        local l = api.env.ZenialLog
+        if type(l) == "table" and type(l.Start) == "function" and type(l.Stop) == "function" and type(l.Running) == "function"
+            and type(l.Active) == "function" and type(l.CombatSummary) == "function" then return l end
     end
     local function running()
         local l = logger()
-        return l ~= nil and l.running == true and l.mode == "proc"
+        if not l then return false end
+        local ok, on = pcall(l.Running)
+        if not ok or on ~= true then return false end
+        local ok2, combat = pcall(l.Active, "combat")
+        return ok2 and combat == true
     end
     local function summary()
         local l = logger()
         if not l or running() then return nil end
-        local ok, result = pcall(l.ProcSummary)
+        local ok, result = pcall(l.CombatSummary)
         if ok and type(result) == "table" and type(result.swings) == "number" then return result end
     end
 
@@ -269,14 +274,14 @@ function Page.Build(view, form, page)
 
     form:Card("Recording")
     form:Note({advanced = true, text = "Records what happens while you fight, so a proc can be identified afterwards."})
-    form:Note({advanced = true, tone = "warning", text = function() return logger() and "" or "Needs the addon ZenialDevLogger." end})
+    form:Note({advanced = true, tone = "warning", text = function() return logger() and "" or "Needs ZENIAL Utility." end})
     local controls = form:Buttons({
-        {text = "Start (3 minutes)", visible = function() return logger() ~= nil and not running() end, onClick = function()
-            local l = logger(); if l then pcall(l.StartProc, 180) end
+        {text = "Start (2 minutes)", visible = function() return logger() ~= nil and not running() end, onClick = function()
+            local l = logger(); if l then pcall(l.Start, {categories = {"combat"}, seconds = 120, replace = true}) end
             page.refresh()
         end},
         {text = "Stop", visible = running, onClick = function()
-            local l = logger(); if l then pcall(l.Stop) end
+            local l = logger(); if l then pcall(l.Stop, "user") end
             page.refresh()
         end},
     })
