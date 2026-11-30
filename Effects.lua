@@ -148,6 +148,8 @@ function Effects.New(api)
         if #candidates == 0 then return false, "No available sound selected." end
         -- A lower-ranked sound plays beside a higher-ranked one that is still running instead of cutting it off.
         local overlay = not preview and priority < self.lastAudioPriority and elapsed < LOWER_AFTER_HIGHER
+        -- Sounds played beside it keep the same pause among themselves, so a burst of crits does not pile up.
+        if overlay and now - (self.lastOverlayAt or 0) < cooldown then return false, "Sound pause is still active." end
         if not overlay then api:StopAudio() end
         for i = 1, #candidates do
             local candidate = candidates[i]
@@ -156,6 +158,7 @@ function Effects.New(api)
                 if not preview and not overlay then
                     self.lastAudioAt, self.lastAudioCategory, self.lastAudioPriority = now, category, priority
                 end
+                if overlay then self.lastOverlayAt = now end
                 return true
             end
             self.failedSounds[candidate.id] = now
