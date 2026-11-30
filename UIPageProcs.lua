@@ -104,6 +104,13 @@ function Page.Build(view, form, page)
         local ok2, combat = pcall(l.Active, "combat")
         return ok2 and combat == true
     end
+    -- Any recording of ZENIAL Log is running, also one without the combat category (e.g. /zlog community).
+    local function anyRunning()
+        local l = logger()
+        if not l then return false end
+        local ok, on = pcall(l.Running)
+        return ok and on == true
+    end
     local function summary()
         local l = logger()
         if not l or running() then return nil end
@@ -276,8 +283,21 @@ function Page.Build(view, form, page)
     form:Note({advanced = true, text = "Records what happens while you fight, so a proc can be identified afterwards."})
     form:Note({advanced = true, tone = "warning", text = function() return logger() and "" or "Needs ZENIAL Utility." end})
     local controls = form:Buttons({
-        {text = "Start (2 minutes)", visible = function() return logger() ~= nil and not running() end, onClick = function()
-            local l = logger(); if l then pcall(l.Start, {categories = {"combat"}, seconds = 120, replace = true}) end
+        {text = "Start (3 minutes)", visible = function() return logger() ~= nil and not anyRunning() end, onClick = function()
+            local l = logger()
+            if not l then return end
+            local opts = {categories = {"combat"}, seconds = 180}
+            local ok, started, reason = pcall(l.Start, opts)
+            if ok and started ~= true and reason == "running" then
+                -- A saved recording exists: it is replaced only after asking.
+                view:Confirm({title = "Replace the saved recording?",
+                    text = "The saved recording is deleted when the new one starts.",
+                    accept = "Replace", variant = "danger", onAccept = function()
+                        local again = logger()
+                        if again and not anyRunning() then pcall(again.Start, {categories = {"combat"}, seconds = 180, replace = true}) end
+                        page.refresh()
+                    end})
+            end
             page.refresh()
         end},
         {text = "Stop", visible = running, onClick = function()
@@ -286,7 +306,7 @@ function Page.Build(view, form, page)
         end},
     })
     controls.spec.advanced = true
-    form:Note({advanced = true, text = function() return running() and "Recording is running." or "" end})
+    form:Note({advanced = true, text = function() return anyRunning() and "Recording is running." or "" end})
     form:Note({advanced = true, text = function()
         local s = summary()
         if not s then return "" end
