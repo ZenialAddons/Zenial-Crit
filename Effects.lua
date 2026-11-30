@@ -107,6 +107,9 @@ function Effects.New(api)
         return frame
     end
 
+    -- A failed file or graphic is blocked only for a short time, so a temporary failure heals itself.
+    local SOUND_RETRY, GRAPHIC_RETRY, LOWER_AFTER_HIGHER = 30, 10, 1.5
+
     local priorities = {crit = 1, heal = 1, low = 1, healLow = 1, record = 2, healRecord = 2, kill = 3, streak = 4, proc = 2,
         windfury = 2}
 
@@ -130,6 +133,11 @@ function Effects.New(api)
         end
         local priority = priorities[category]
         local elapsed = now - self.lastAudioAt
+        -- Release sounds whose failure is older than the retry time (the table holds a few entries at most).
+        for id, failedAt in pairs(self.failedSounds) do
+            if type(failedAt) ~= "number" then self.failedSounds[id] = now
+            elseif now - failedAt >= SOUND_RETRY then self.failedSounds[id] = nil end
+        end
         local cooldown = type(config.soundCooldown) == "number" and config.soundCooldown or .25
         if not preview and elapsed < cooldown and priority <= self.lastAudioPriority then
             return false, "Sound pause is still active."
@@ -138,17 +146,19 @@ function Effects.New(api)
             config, category, api.env, math.random, self.lastSound[category], self.failedSounds, tier
         )
         if #candidates == 0 then return false, "No available sound selected." end
-        api:StopAudio()
+        -- A lower-ranked sound plays beside a higher-ranked one that is still running instead of cutting it off.
+        local overlay = not preview and priority < self.lastAudioPriority and elapsed < LOWER_AFTER_HIGHER
+        if not overlay then api:StopAudio() end
         for i = 1, #candidates do
             local candidate = candidates[i]
             if api:PlayPath(candidate.path, NS.Logic.SoundChannel(config, category)) then
                 self.lastSound[category] = candidate.id
-                if not preview then
+                if not preview and not overlay then
                     self.lastAudioAt, self.lastAudioCategory, self.lastAudioPriority = now, category, priority
                 end
                 return true
             end
-            self.failedSounds[candidate.id] = true
+            self.failedSounds[candidate.id] = now
         end
         return false, "File could not be played. Check path and WoW restart."
     end
@@ -260,10 +270,12 @@ function Effects.New(api)
         if graphics and config.displayMode == "nameplate" and not anchor and not opts.fixed
             and (kind == "crit" or kind == "kill") then graphics = false end
         local shown = false
-        if graphics and (preview or not self.graphicsPaused[kind]) then
+        local pausedAt = self.graphicsPaused[kind]
+        if type(pausedAt) == "number" and now - pausedAt >= GRAPHIC_RETRY then pausedAt = false end
+        if graphics and (preview or not pausedAt) then
             local ok, result = pcall(self.Place, self, kind, config, now, preview == true, anchor, opts)
             api:Diagnostic("draw_result", kind, ok, ok and result or false, not ok and result or nil)
-            self.graphicsPaused[kind] = not ok
+            self.graphicsPaused[kind] = not ok and (now or true)
             shown = ok and result == true
         end
         if shown and (config[kind .. "Flash"] == true or opts.flash == true) then self:StartFlash(config, kind, now) end

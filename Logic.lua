@@ -502,7 +502,8 @@ end
 function L.ClassifyCrit(amount, previous, config, kind)
     if type(previous) ~= "number" then return "baseline" end
     if amount > previous then return "record" end
-    local lowEnabled = kind == "heal" and config.healLowEnabled or config.lowCritEnabled
+    local lowEnabled
+    if kind == "heal" then lowEnabled = config.healLowEnabled else lowEnabled = config.lowCritEnabled end
     local lowPercent = kind == "heal" and config.healLowPercent or config.lowCritPercent
     if lowEnabled and amount <= previous * (lowPercent / 100) then return "low" end
     return "normal"
