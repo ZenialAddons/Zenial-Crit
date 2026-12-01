@@ -136,7 +136,7 @@ local function layoutItems(card, items, x, bottom, pitch, px, font, config)
             plus:SetFont(font, plusPx, "OUTLINE")
             T.Tint(plus, "SetTextColor", "muted")
             plus:ClearAllPoints()
-            plus:SetPoint("BOTTOMLEFT", trail[1], trail[2], trail[3] + PLUS_GAP, lift)
+            plus:SetPoint("BOTTOMLEFT", trail[1], trail[2], trail[3] + PLUS_GAP, lift - (trail[4] or 0))
             plus:Show()
             region, point, dx, dy = plus, "BOTTOMRIGHT", PLUS_GAP, -lift
         else
@@ -160,9 +160,9 @@ local function layoutItems(card, items, x, bottom, pitch, px, font, config)
             label:SetText(item.text or tr("Miss"))
             T.Tint(label, "SetTextColor", item.critical and "goldBright" or item.miss and "muted" or "text")
             label:ClearAllPoints()
-            label:SetPoint("BOTTOMLEFT", region, point, dx, dy)
+            label:SetPoint("BOTTOMLEFT", region, point, dx, dy + (item.miss and lift or 0))
             label:Show()
-            itemTrail = {label, "BOTTOMRIGHT", 0}
+            itemTrail = {label, "BOTTOMRIGHT", 0, item.miss and lift or 0}
             itemWidth = math.ceil(label:GetStringWidth())
             placed = true
         end
@@ -248,7 +248,7 @@ local function fill(api, card, config, model)
     box.fill:SetPoint("TOPLEFT", card.frame, "TOPLEFT", 0, -top)
     if trail then
         -- The box ends behind the last figure; the width of a protected amount is never asked for.
-        box.fill:SetPoint("BOTTOMRIGHT", trail[1], trail[2], trail[3] + PAD_RIGHT + EDGE, bottom - top - height)
+        box.fill:SetPoint("BOTTOMRIGHT", trail[1], trail[2], trail[3] + PAD_RIGHT + EDGE, bottom - top - height - (trail[4] or 0))
     else
         box.fill:SetSize(boxWidth, height)
     end
