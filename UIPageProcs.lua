@@ -326,9 +326,9 @@ function Page.Build(view, form, page)
     form:Note({advanced = true, text = function() return summary() and "Type /reload so the recording is saved." or "" end})
 
     -- ZenialUI shows the cards (procCards) and writes the combat log colours (logColors) itself.
-    local PROC, LOGS = "procCards", {"procCards", "logColors"}
+    local PROC, LOGS = "procCards", "logColors"
     form:Card("Proc cards on nameplates")
-    form:Note({text = O.Note(LOGS)})
+    form:Note({text = O.Note(PROC)})
     form:Toggle(O.Lock(PROC, {key = "procPlateEnabled", label = "Show proc cards on nameplates"}))
     form:Note({text = "Cards can show a proc name when your attack is linked to a target. Damage and hit counts depend on the available hit data. Extra attacks use a generic name when their source is unknown."})
     form:Toggle(O.Lock(PROC, {key = "procPlateWeapon", label = "Windfury of the weapon"}))
@@ -337,6 +337,7 @@ function Page.Build(view, form, page)
     form:Toggle(O.Lock(PROC, {key = "procPlateIcon", label = "Show proc icon"}))
     form:Toggle(O.Lock(PROC, {key = "procPlateName", label = "Show proc name"}))
     form:Toggle(O.Lock(PROC, {key = "procPlateAmounts", label = "Show hit damage"}))
+    form:Note({text = O.Note(LOGS)})
     form:Toggle(O.Lock(LOGS, {label = "Damage numbers from the combat log",
         desc = "Colours the \"My actions\" combat log filter for Crit. Takes effect after /reload.",
         get = function() return app.root ~= nil and app.root.logAmounts == true end,

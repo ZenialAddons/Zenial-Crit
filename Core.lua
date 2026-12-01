@@ -205,7 +205,7 @@ function app:OwnsChanged()
     if not changed then return false end
     self:SyncProcPlate()
     self:SyncEvents()
-    for _, view in ipairs(self.views) do view:Refresh() end
+    for _, view in ipairs(self.views) do view.previewNote = nil; view:Refresh() end
     return true
 end
 
@@ -480,6 +480,7 @@ function app:Trigger(kind, preview, soundCategory, victimGUID, opts)
     if not NS.Logic.Allow(self.state, self.db, kind, now, self.effects:Count(), preview == true) then return false end
     if preview and not soundCategory then soundCategory = kind end
     local anchor, note
+    if ownedText and preview then note = "owned" end
     -- Only crit and kill follow the nameplate; heal, streak and proc stay at the fixed position.
     if self.db.displayMode == "nameplate" and (kind == "crit" or kind == "kill") and not ownedText then
         local ok, result = pcall(api.NameplateContext, api, victimGUID)
