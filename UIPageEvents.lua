@@ -13,13 +13,15 @@ local EVENTS = {
         graphicsDesc = "Heals on your target can come from other players."},
 }
 
+local O = NS.Owns
 local SITUATION_OPTIONS = {{"all", "Everything"}, {"important", "Highlights only"}, {"off", "Off"}}
 
 local function eventCard(view, form, spec)
     local db = function() return view.app.db end
     local function ruleAll() return db()[spec.rule] ~= "records" end
     form:Card(spec.title)
-    form:Toggle({key = spec.graphics, label = "Show text", desc = spec.graphicsDesc})
+    form:Note({text = O.Note("critTexts")})
+    form:Toggle(O.Lock("critTexts", {key = spec.graphics, label = "Show text", desc = spec.graphicsDesc}))
     form:Toggle({key = spec.sound, label = "Play sound"})
     form:Slider({key = spec.min, label = "Only from this share of your record", advanced = true,
         desc = "Smaller crits show no text and play no normal sound. 0 shows all.",
@@ -40,13 +42,17 @@ function Page.Build(view, form)
     for _, spec in ipairs(EVENTS) do eventCard(view, form, spec) end
 
     form:Card("Kill")
-    form:Toggle({key = "killGraphics", label = "Show text"})
+    form:Note({text = O.Note("critTexts")})
+    form:Toggle(O.Lock("critTexts", {key = "killGraphics", label = "Show text"}))
     form:Toggle({key = "killSound", label = "Play sound"})
     form:Note({text = "Your own kills and those of your pet count."})
 
     form:Card("Kill streak")
-    form:Toggle({key = "streakGraphics", label = "Show text"})
-    form:Toggle({key = "streakSound", label = "Play sound"})
+    form:Note({text = O.Note("killStreak")})
+    form:Toggle(O.Lock("killStreak", {key = "streakGraphics", label = "Show text"}))
+    form:Toggle(O.Lock("killStreak", {key = "streakSound", label = "Play sound"}))
+    -- Window, steps, targets and "Replace the kill text" stay editable: Crit goes on counting with them so the
+    -- kill gives way at a step.
     form:Slider({key = "streakWindow", label = "Time until the streak ends", desc = "Every kill starts this time again.",
         min = 2, max = 30, step = 1, format = "%d s"})
     form:Input({label = "Kills per step", anchor = "streakSteps", advanced = true, width = 260, keys = {"streakSteps"},

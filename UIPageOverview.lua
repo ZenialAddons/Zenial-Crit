@@ -17,12 +17,13 @@ function Page.Build(view, form)
         set = function(value) if value ~= "custom" then app:ApplyPreset(value) end end})
 
     form:Card("Display")
-    form:Segment({key = "displayMode", label = "Crit and kill text",
+    form:Note({text = NS.Owns.Note("critTexts")})
+    form:Segment(NS.Owns.Lock("critTexts", {key = "displayMode", label = "Crit and kill text",
         desc = "Kill streaks, procs and heal crits always use the fixed position.",
-        options = {{"nameplate", "Over the nameplate"}, {"fixed", "Fixed position"}}})
+        options = {{"nameplate", "Over the nameplate"}, {"fixed", "Fixed position"}}}))
     -- Over the nameplate the fixed size still counts for heal crits, streaks and procs.
-    form:Slider({key = "nameplateScale", label = "Size over the nameplate", min = .6, max = 4.2, step = .05, format = "%.2f",
-        visible = function() return app.db.displayMode == "nameplate" end})
+    form:Slider(NS.Owns.Lock("critTexts", {key = "nameplateScale", label = "Size over the nameplate", min = .6, max = 4.2, step = .05, format = "%.2f",
+        visible = function() return app.db.displayMode == "nameplate" end}))
     form:Slider({key = "scale", min = .6, max = 2.5, step = .05, format = "%.2f", label = function()
         return app.db.displayMode == "nameplate" and "Size at the fixed position" or "Size"
     end})

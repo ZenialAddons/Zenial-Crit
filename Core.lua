@@ -16,7 +16,7 @@ local function procPlateChanged(unit, plate)
     if app.procPlate then app.procPlate:Invalidate(unit, plate) end
 end
 
-local VERSION = "2.5.0"
+local VERSION = "2.6.0-alpha.1"
 app.version = VERSION
 
 -- Reports an occurrence to ZENIAL Community when it is loaded; stays silent without it, with another API
@@ -52,13 +52,16 @@ end
 
 api:ApplyDamageFont(savedConfig().critFont)
 
+-- A part that ZenialUI shows itself is not shown here (see Owns.lua).
+local function owned(feature) return NS.Owns.Is(feature) end
+
 function app:WantsProcPlate()
-    return self.db.enabled ~= false and self.db.procPlateEnabled == true
+    return self.db.enabled ~= false and self.db.procPlateEnabled == true and not owned("procCards")
 end
 
 function app:WantsNameplateTracking()
     local db = self.db
-    return self:WantsProcPlate() or (db.displayMode == "nameplate" and db.enabled ~= false
+    return self:WantsProcPlate() or (db.displayMode == "nameplate" and db.enabled ~= false and not owned("critTexts")
         and (db.critGraphics == true or db.killGraphics == true))
 end
 
@@ -71,7 +74,7 @@ end
 
 local function procSettingsKey(app)
     local db = app.db
-    return table.concat({app.profile or "", tostring(db.enabled), tostring(db.procPlateEnabled), tostring(db.procPlateWeapon),
+    return table.concat({app.profile or "", tostring(db.enabled), tostring(db.procPlateEnabled), tostring(owned("procCards")), tostring(db.procPlateWeapon),
         tostring(db.procPlateTotem), tostring(db.procPlateExtra), tostring(db.procWindfuryWeapon), tostring(db.procWindfuryTotem)}, "|")
 end
 
@@ -191,6 +194,36 @@ function app:HistoryChanged()
         local page = view.historyPage
         if view.RefreshHistory and page and page:IsVisible() then view:RefreshHistory() end
     end
+end
+
+-- ZenialUI's answers are read again: at login, at ADDON_LOADED "ZenialUI" and on its callback. The
+-- registration changes wait for the end of the fight like any other (SyncEvents).
+function app:OwnsChanged()
+    local changed = NS.Owns.Refresh(_G)
+    if not self.initialized then return changed end
+    self:ReleaseLogBackup()
+    if not changed then return false end
+    self:SyncProcPlate()
+    self:SyncEvents()
+    for _, view in ipairs(self.views) do view:Refresh() end
+    return true
+end
+
+-- Registers the callback once and reads the answers.
+function app:ReadOwns()
+    NS.Owns.Hook(_G, function() app:OwnsChanged() end)
+    return self:OwnsChanged()
+end
+
+-- ZenialUI took over Crit's backup of the combat log filter (marker in its saved variables): Crit's copy
+-- is emptied so that only one addon holds it. Without the marker the backup stays as it is.
+function app:ReleaseLogBackup()
+    if not (self.logLines and owned("logColors") and NS.Owns.AdoptedBackup(_G)) then return false end
+    local store = self.logLines.store
+    if type(store) ~= "table" or (next(store.settings or {}) == nil and next(store.colors or {}) == nil
+        and next(store.events or {}) == nil) then return false end
+    store.settings, store.colors, store.events = {}, {}, {}
+    return true
 end
 
 function app:SetHistoryEnabled(enabled)
@@ -420,6 +453,7 @@ local function onUpdate()
 end
 
 function app:PreviewProcPlate()
+    if owned("procCards") then return false end
     local now = api:Time()
     if not (self.procPlate and now) then return false end
     local shown = self.procPlate:Preview(self.db, now)
@@ -427,18 +461,27 @@ function app:PreviewProcPlate()
     return shown
 end
 
+local TEXT_OWNER = {crit = "critTexts", heal = "critTexts", kill = "critTexts", streak = "killStreak"}
+
 function app:Trigger(kind, preview, soundCategory, victimGUID, opts)
     api:Diagnostic("trigger", kind, preview == true, self.db.displayMode, self.db.critGraphics,
         self.db.killGraphics, self.effects:Count(), soundCategory)
     if not preview and self.db.enabled == false then return false end
     local now = api:Time()
     if not now then return false end
+    -- A text that ZenialUI shows is not drawn here; sound, records and reports go on.
+    local ownedText = TEXT_OWNER[kind] ~= nil and owned(TEXT_OWNER[kind])
+    if ownedText then
+        local copy = {}
+        for key, value in pairs(opts or {}) do copy[key] = value end
+        copy.noGraphic, opts = true, copy
+    end
     self.effects:Update(now)
     if not NS.Logic.Allow(self.state, self.db, kind, now, self.effects:Count(), preview == true) then return false end
     if preview and not soundCategory then soundCategory = kind end
     local anchor, note
     -- Only crit and kill follow the nameplate; heal, streak and proc stay at the fixed position.
-    if self.db.displayMode == "nameplate" and (kind == "crit" or kind == "kill") then
+    if self.db.displayMode == "nameplate" and (kind == "crit" or kind == "kill") and not ownedText then
         local ok, result = pcall(api.NameplateContext, api, victimGUID)
         api.traceNameplate = false
         api:Diagnostic("anchor_call", ok, ok and result ~= nil or false, not ok and result or nil)
@@ -460,6 +503,8 @@ end
 function app:Preview(kind, tier)
     if not self.effects then return false end
     local opts
+    -- The streak text and sound run in ZenialUI.
+    if kind == "streak" and owned("killStreak") then return false, "owned" end
     if kind == "streak" then
         tier = type(tier) == "number" and tier >= 1 and math.floor(tier) or 1
         opts = {text = NS.Logic.StreakText(self.db, tier), tier = tier}
@@ -476,6 +521,7 @@ function app:Preview(kind, tier)
 end
 
 function app:PreviewSound(category, retryID, tier)
+    if category == "streak" and owned("killStreak") then return false, "Runs in ZenialUI." end
     local now = api:Time()
     if not now then return false, "Time could not be read." end
     return self.effects:PlayCategory(category, self.db, now, true, retryID, tier)
@@ -538,9 +584,15 @@ function app:HandleKill(attackerGUID, victimGUID)
     self:EmitChat("kill")
     report("crit.kill", {victimGuid = victimGUID})
     local killSound, killOpts = db.killSound and "kill" or nil, nil
-    if (db.streakGraphics or db.streakSound) and (db.streakTargets ~= "players" or api:IsPlayerGUID(victimGUID)) then
+    local streakOwned = owned("killStreak")
+    if (db.streakGraphics or db.streakSound or streakOwned) and (db.streakTargets ~= "players" or api:IsPlayerGUID(victimGUID)) then
         local count, tier = NS.Logic.StreakStep(self.state, now, db.streakWindow, db.streakSteps)
-        if tier >= 1 then
+        if tier >= 1 and streakOwned then
+            -- ZenialUI shows and plays the streak. Crit only counts on, so the kill gives way at a step
+            -- when the streak replaces it.
+            report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
+            if db.streakHideKill then killOpts, killSound = {noGraphic = true}, nil end
+        elseif tier >= 1 then
             report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
             local streakSound = NS.Logic.SoundCategory(db, nil, "streak")
             local shown, _, graphic, played = self:Trigger("streak", false, streakSound, nil,
@@ -838,6 +890,7 @@ function app:Init()
     local saved = ZenialCritDB
     if type(saved) ~= "table" then saved = ZenialComixDB end
     local fresh = type(saved) ~= "table" or next(saved) == nil
+    NS.Owns.Refresh(_G)
     self.root = NS.Profiles.SanitizeRoot(saved)
     ZenialCritDB = self.root
     self:EnsureCharacter()
@@ -852,6 +905,7 @@ function app:Init()
     self.effects = NS.Effects.New(api)
     self.logLines = NS.LogLines.New(_G, self.root.logBackup)
     self.root.logBackup = self.logLines.store
+    self:ReleaseLogBackup()
     self.lineAmounts = NS.LineAmount.New(_G)
     self.lineAmounts:Warm()
     self.procPlate = NS.NameplateCombat.New(api, self.lineAmounts)
@@ -899,6 +953,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
             pcall(log.RegisterCategory, {id = "crit", title = {"Crit", "Crit"}, owner = "ZenialCrit"})
         end
         app:Init()
+        app:ReadOwns()
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if app.initialized then app:HandleCooldown(...) end
     elseif event == "PLAYER_SWING" then
@@ -912,7 +967,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         if app.logLinesReady then app.logLines:KeepLines(true) end
     elseif event == "PLAYER_LOGOUT" and app.initialized then
         -- The filter is written only now: changed from an addon during play, it stops the lines.
-        if app.logLines then app.logLines:Prepare(app.root.logAmounts == true) end
+        -- ZenialUI owns the palette: it writes and restores it, Crit only gives up its copy of the backup.
+        if app.logLines then
+            if owned("logColors") then app:ReleaseLogBackup() else app.logLines:Prepare(app.root.logAmounts == true) end
+        end
     elseif event == "PLAYER_TARGET_CHANGED" and app.initialized then
         NS.Procs.OnTargetChanged(app.procState)
     elseif event == "COMBAT_TEXT_UPDATE" and app.initialized then
@@ -946,6 +1004,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         if app.initialized and name == "Blizzard_CombatLog" then app:SyncLogLines() end
         if app.initialized then
             if name == "ZenialUI" and app:WantsProcPlate() then api:SetProcAnchorListener(procPlateChanged) end
+            if name == "ZenialUI" then app:ReadOwns() end
             for _, view in ipairs(app.views) do if view.RefreshSounds then view:RefreshSounds() end end
         end
     end

@@ -1,6 +1,7 @@
 local _, NS = ...
 local T, K, I = NS.Theme, NS.Kit, NS.Locale
 local Form = NS.Form
+local O = NS.Owns
 local function tr(value) return I.Text(value) end
 -- Procs page: own spell triggers, class hint and the recording of ZENIAL Utility.
 local Page = {}
@@ -324,16 +325,19 @@ function Page.Build(view, form, page)
     end})
     form:Note({advanced = true, text = function() return summary() and "Type /reload so the recording is saved." or "" end})
 
+    -- ZenialUI shows the cards (procCards) and writes the combat log colours (logColors) itself.
+    local PROC, LOGS = "procCards", {"procCards", "logColors"}
     form:Card("Proc cards on nameplates")
-    form:Toggle({key = "procPlateEnabled", label = "Show proc cards on nameplates"})
+    form:Note({text = O.Note(LOGS)})
+    form:Toggle(O.Lock(PROC, {key = "procPlateEnabled", label = "Show proc cards on nameplates"}))
     form:Note({text = "Cards can show a proc name when your attack is linked to a target. Damage and hit counts depend on the available hit data. Extra attacks use a generic name when their source is unknown."})
-    form:Toggle({key = "procPlateWeapon", label = "Windfury of the weapon"})
-    form:Toggle({key = "procPlateTotem", label = "Windfury Totem"})
-    form:Toggle({key = "procPlateExtra", label = "Extra attacks"})
-    form:Toggle({key = "procPlateIcon", label = "Show proc icon"})
-    form:Toggle({key = "procPlateName", label = "Show proc name"})
-    form:Toggle({key = "procPlateAmounts", label = "Show hit damage"})
-    form:Toggle({label = "Damage numbers from the combat log",
+    form:Toggle(O.Lock(PROC, {key = "procPlateWeapon", label = "Windfury of the weapon"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateTotem", label = "Windfury Totem"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateExtra", label = "Extra attacks"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateIcon", label = "Show proc icon"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateName", label = "Show proc name"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateAmounts", label = "Show hit damage"}))
+    form:Toggle(O.Lock(LOGS, {label = "Damage numbers from the combat log",
         desc = "Colours the \"My actions\" combat log filter for Crit. Takes effect after /reload.",
         get = function() return app.root ~= nil and app.root.logAmounts == true end,
         set = function(value)
@@ -341,7 +345,7 @@ function Page.Build(view, form, page)
             app.root.logAmounts = value == true or nil
             app:SyncLogLines()
             page.refresh()
-        end})
+        end}))
     form:Note({text = function()
         local status = app:LogLinesStatus()
         if status == "off" then return "" end
@@ -355,19 +359,20 @@ function Page.Build(view, form, page)
             locale = "Not available in this game language.",
         })[status] or ""
     end})
-    form:Toggle({key = "procPlateGroup", label = "Show the hit count"})
-    form:Toggle({key = "procPlateHighlight", label = "Highlight critical hits"})
-    form:Select({key = "procPlateLayout", label = "Hit layout", options = {{"row", "Row"}, {"column", "Column"}}})
-    form:Slider({key = "procPlateX", label = "Horizontal offset", min = -40, max = 100, step = 1, format = "%d"})
-    form:Slider({key = "procPlateY", label = "Vertical offset", min = -100, max = 100, step = 1, format = "%d"})
-    form:Slider({key = "procPlateSize", label = "Text size", min = 10, max = 22, step = 1, format = "%d"})
-    form:Slider({key = "procPlateScale", label = "Card scale", min = .6, max = 2.5, step = .05, format = "%.2f"})
-    form:Color({key = "procPlateColor", label = "Proc name color", cancelOnLeave = true})
-    form:Select({key = "procPlateAnim", label = "Animation", options = {
-        {"pop", "Pop"}, {"slam", "Slam"}, {"rise", "Rise"}, {"shake", "Shake"}, {"pulse", "Pulse"}, {"fade", "Fade"}}})
-    form:Slider({key = "procPlateDuration", label = "Duration", min = .4, max = 3, step = .05, format = "%.2f s"})
-    form:Slider({key = "procPlateFade", label = "Fade-out time", min = 0, max = 1.5, step = .05, format = "%.2f s"})
-    form:Buttons({{text = "Preview proc card", onClick = function() app:PreviewProcPlate() end}})
+    form:Toggle(O.Lock(PROC, {key = "procPlateGroup", label = "Show the hit count"}))
+    form:Toggle(O.Lock(PROC, {key = "procPlateHighlight", label = "Highlight critical hits"}))
+    form:Select(O.Lock(PROC, {key = "procPlateLayout", label = "Hit layout", options = {{"row", "Row"}, {"column", "Column"}}}))
+    form:Slider(O.Lock(PROC, {key = "procPlateX", label = "Horizontal offset", min = -40, max = 100, step = 1, format = "%d"}))
+    form:Slider(O.Lock(PROC, {key = "procPlateY", label = "Vertical offset", min = -100, max = 100, step = 1, format = "%d"}))
+    form:Slider(O.Lock(PROC, {key = "procPlateSize", label = "Text size", min = 10, max = 22, step = 1, format = "%d"}))
+    form:Slider(O.Lock(PROC, {key = "procPlateScale", label = "Card scale", min = .6, max = 2.5, step = .05, format = "%.2f"}))
+    form:Color(O.Lock(PROC, {key = "procPlateColor", label = "Proc name color", cancelOnLeave = true}))
+    form:Select(O.Lock(PROC, {key = "procPlateAnim", label = "Animation", options = {
+        {"pop", "Pop"}, {"slam", "Slam"}, {"rise", "Rise"}, {"shake", "Shake"}, {"pulse", "Pulse"}, {"fade", "Fade"}}}))
+    form:Slider(O.Lock(PROC, {key = "procPlateDuration", label = "Duration", min = .4, max = 3, step = .05, format = "%.2f s"}))
+    form:Slider(O.Lock(PROC, {key = "procPlateFade", label = "Fade-out time", min = 0, max = 1.5, step = .05, format = "%.2f s"}))
+    form:Buttons({{text = "Preview proc card", enabled = function() return not O.AnyOwned(PROC) end,
+        onClick = function() app:PreviewProcPlate() end}})
 
     -- The status line and the spell list follow a running recording once a second, only while this page is shown.
     local ticker = api:Frame("Frame", nil, form.parent)

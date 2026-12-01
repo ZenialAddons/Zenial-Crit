@@ -272,6 +272,7 @@ local DE = {
     ['Entries without a cast are possible procs. They help to find out what can be recognized.']='Einträge ohne Zauber sind mögliche Procs. Sie helfen herauszufinden, was sich erkennen lässt.',
     ['ID %d · ×%d · no cast']='ID %d · ×%d · kein Zauber',
     ['|cff00e5ff[ZenialCrit]|r Windfury test: %d swings, weapon %d procs, %d rejected, totem %d procs, %d rejected. Type /reload to save it.']='|cff00e5ff[ZenialCrit]|r Windzorn-Test: %d Schläge, Waffe %d Procs, %d verworfen, Totem %d Procs, %d verworfen. Gib /reload ein, um ihn zu speichern.',
+    ['Runs in ZenialUI.']='Läuft in ZenialUI.',
     ['Size over the nameplate']='Größe über der Namensplakette',
     ['Size at the fixed position']='Größe an der festen Position',
 }

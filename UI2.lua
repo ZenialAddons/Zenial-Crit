@@ -98,7 +98,8 @@ local function buildFooter(view)
         normalizePreviewKey()
         self.previewSelect:Refresh()
         self.advanced:SetChecked(app.root ~= nil and app.root.advanced == true)
-        self:SetNote(self.previewNote == "no_target" and tr("No target: shown at the fixed position.") or "", "warning")
+        self:SetNote(self.previewNote == "no_target" and tr("No target: shown at the fixed position.")
+            or self.previewNote == "owned" and tr("Runs in ZenialUI.") or "", "warning")
     end
 end
 

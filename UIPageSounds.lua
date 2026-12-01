@@ -20,6 +20,8 @@ function Page.Build(view, form, page)
     local S = NS.Sounds
     local function keys() return S.CategoryKeys[view.soundCategory] end
     local function mixed() return app.db[keys().mode] == "mix" end
+    -- The streak sound plays in ZenialUI when it owns the kill streak.
+    local function owner() return view.soundCategory == "streak" and "killStreak" or nil end
 
     -- Everything this page stores, for "Reset this page"; the own files stay.
     local resetKeys = {"soundCooldown"}
@@ -33,7 +35,8 @@ function Page.Build(view, form, page)
     for _, entry in ipairs(NS.UISounds.Categories) do options[#options + 1] = {entry[1], entry[2]} end
     form:Select({label = "Event", anchor = "soundEvent", options = options, keys = resetKeys,
         get = function() return view.soundCategory end, set = function(value) view.soundCategory = value end})
-    form:Select({label = "Sound", anchor = "sound", translate = false, visible = function() return not mixed() end,
+    form:Note({text = NS.Owns.Note(owner)})
+    form:Select(NS.Owns.Lock(owner, {label = "Sound", anchor = "sound", translate = false, visible = function() return not mixed() end,
         options = function()
             local list, current = {}, app.db[keys().ids] and app.db[keys().ids][1]
             local found = false
@@ -49,7 +52,7 @@ function Page.Build(view, form, page)
             return list
         end,
         get = function() return app.db[keys().ids] and app.db[keys().ids][1] end,
-        set = function(value) app.db[keys().mode], app.db[keys().ids] = "single", {value} end})
+        set = function(value) app.db[keys().mode], app.db[keys().ids] = "single", {value} end}))
     form:Note({text = function()
         local ids = app.db[keys().ids]
         if mixed() or not ids or ids[1] ~= "announcer" then return "" end
@@ -61,7 +64,7 @@ function Page.Build(view, form, page)
         if #names == 0 then return "No sound selected." end
         return "Mix: %s", table.concat(names, ", ")
     end})
-    form:Buttons({{text = "Listen", onClick = function()
+    form:Buttons({{text = "Listen", enabled = function() return not NS.Owns.AnyOwned(owner) end, onClick = function()
         local ok, reason = app:PreviewSound(view.soundCategory)
         view:SetSoundStatus(ok, reason)
     end}})
@@ -69,18 +72,18 @@ function Page.Build(view, form, page)
     form:Note({tone = "warning", text = function()
         return app.db[ENABLE_KEYS[view.soundCategory]] == false and "This sound is off on the Events page." or ""
     end})
-    form:Toggle({label = "Random mix of several sounds", anchor = "mix", advanced = true, desc = "You pick the sounds in the library below.",
+    form:Toggle(NS.Owns.Lock(owner, {label = "Random mix of several sounds", anchor = "mix", advanced = true, desc = "You pick the sounds in the library below.",
         get = function() return mixed() end,
         set = function(value)
             app.db[keys().mode] = value and "mix" or "single"
             if not value and #app.db[keys().ids] > 1 then app.db[keys().ids] = {app.db[keys().ids][1]} end
-        end})
-    form:Select({label = "Volume slider", anchor = "channel", advanced = true, translate = true,
+        end}))
+    form:Select(NS.Owns.Lock(owner, {label = "Volume slider", anchor = "channel", advanced = true, translate = true,
         desc = "The game has no volume per sound. This picks which slider of the game applies.",
         options = {{"Master", "Master"}, {"SFX", "SFX"}, {"Dialog", "Dialog"}},
         default = function() return form.ctx.default(CHANNEL_KEYS[view.soundCategory]) end,
         get = function() return NS.Logic.SoundChannel(app.db, view.soundCategory) end,
-        set = function(value) app.db[CHANNEL_KEYS[view.soundCategory]] = value end})
+        set = function(value) app.db[CHANNEL_KEYS[view.soundCategory]] = value end}))
 
     form:Card("All sounds")
     form:Slider({key = "soundCooldown", label = "Pause between sounds", desc = "A more important event may interrupt the pause.",

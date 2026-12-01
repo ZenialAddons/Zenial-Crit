@@ -3,7 +3,7 @@
 ## Notes: Effects for crits, kills, kill streaks and procs
 ## Notes-deDE: Effekte für Krits, Kills, Kill-Serien und Procs
 ## Author: ZENIAL
-## Version: 2.5.0
+## Version: 2.6.0-alpha.1
 ## IconTexture: Interface\AddOns\ZenialCrit\Media\Icon.tga
 ## SavedVariables: ZenialCritDB, ZenialCritHistoryDB, ZenialComixDB, ZenialCritSetupDB, ZenialMinimapDB
 ## X-License: All Rights Reserved
@@ -15,6 +15,7 @@ Procs.lua
 CombatLogLines.lua
 History.lua
 Locale.lua
+Owns.lua
 Theme.lua
 ThemeTokens.lua
 ThemeSkin.lua
