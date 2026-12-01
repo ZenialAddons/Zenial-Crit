@@ -576,34 +576,79 @@ function app:EmitChat(category, amount, school, target)
     return api:Chat(message)
 end
 
+local KILL_MEMO_TIME, KILL_MEMO_MAX = 3, 40
+
+-- One kill, counted once for the streak: the answer is kept per victim for a moment, so ZenialUI's question
+-- (ZenialCrit.StreakReplacesKill) and Crit's own PARTY_KILL give the same step in either order.
+function app:KillStep(victimGUID, now)
+    local memo = self.killMemo
+    if not memo then memo = {}; self.killMemo = memo end
+    local entry = memo[victimGUID]
+    if entry and now >= entry.at and now - entry.at <= KILL_MEMO_TIME then return entry end
+    local count = 0
+    for guid, item in pairs(memo) do
+        count = count + 1
+        if now < item.at or now - item.at > KILL_MEMO_TIME then memo[guid] = nil; count = count - 1 end
+    end
+    if count >= KILL_MEMO_MAX then memo = {}; self.killMemo = memo end
+    local db = self.db
+    entry = {at = now, count = 0, tier = 0, replaced = false}
+    local streakOwned = owned("killStreak")
+    if (db.streakGraphics or db.streakSound or streakOwned) and (db.streakTargets ~= "players" or api:IsPlayerGUID(victimGUID)) then
+        entry.count, entry.tier = NS.Logic.StreakStep(self.state, now, db.streakWindow, db.streakSteps)
+        entry.replaced = entry.tier >= 1 and not streakOwned and (db.streakGraphics or db.streakSound) and db.streakHideKill == true
+    end
+    memo[victimGUID] = entry
+    return entry
+end
+
+function app:StreakReplacesKill(victimGUID)
+    if not self.initialized or type(self.db) ~= "table" or type(victimGUID) ~= "string" or victimGUID == "" then return false end
+    local db = self.db
+    if db.enabled == false or owned("killStreak") or not db.streakHideKill or not (db.streakGraphics or db.streakSound) then return false end
+    local now = api:Time()
+    if not now then return false end
+    local known = self.killMemo and self.killMemo[victimGUID]
+    if not (known and now >= known.at and now - known.at <= KILL_MEMO_TIME) then
+        if not self:Allowed("kill") or not NS.Logic.AllowKill(self.state, victimGUID, now) then return false end
+    end
+    return self:KillStep(victimGUID, now).replaced == true
+end
+
 function app:HandleKill(attackerGUID, victimGUID)
     local now = api:Time()
     if not now or not api:OwnedKill(attackerGUID, victimGUID) then return false end
-    if not NS.Logic.AllowKill(self.state, victimGUID, now) then return false end
+    local known = type(victimGUID) == "string" and self.killMemo and self.killMemo[victimGUID]
+    if known and now >= known.at and now - known.at <= KILL_MEMO_TIME then
+        -- ZenialUI asked first: the kill passed the dedupe and was counted; handle it only once
+        if known.handled then return false end
+    elseif not NS.Logic.AllowKill(self.state, victimGUID, now) then
+        return false
+    end
     local db = self.db
     if not self:Allowed("kill") then return false end
+    local entry = self:KillStep(victimGUID, now)
+    entry.handled = true
     self:EmitChat("kill")
     report("crit.kill", {victimGuid = victimGUID})
     local killSound, killOpts = db.killSound and "kill" or nil, nil
     local streakOwned = owned("killStreak")
-    if (db.streakGraphics or db.streakSound or streakOwned) and (db.streakTargets ~= "players" or api:IsPlayerGUID(victimGUID)) then
-        local count, tier = NS.Logic.StreakStep(self.state, now, db.streakWindow, db.streakSteps)
-        if tier >= 1 and streakOwned then
-            -- ZenialUI shows and plays the streak. Crit only counts on, so the kill gives way at a step
-            -- when the streak replaces it.
-            report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
-            if db.streakHideKill then killOpts, killSound = {noGraphic = true}, nil end
-        elseif tier >= 1 then
-            report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
-            local streakSound = NS.Logic.SoundCategory(db, nil, "streak")
-            local shown, _, graphic, played = self:Trigger("streak", false, streakSound, nil,
-                {text = NS.Logic.StreakText(db, tier), tier = tier})
-            if shown then
-                -- The streak replaces only what it really showed or played: its text replaces the kill text,
-                -- its sound the kill sound. A streak that drew or played nothing hides nothing.
-                if db.streakHideKill and graphic then killOpts = {noGraphic = true} end
-                if played then killSound = nil end
-            end
+    local count, tier = entry.count, entry.tier
+    if tier >= 1 and streakOwned then
+        -- ZenialUI shows and plays the streak. Crit only counts on, so the kill gives way at a step
+        -- when the streak replaces it.
+        report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
+        if db.streakHideKill then killOpts, killSound = {noGraphic = true}, nil end
+    elseif tier >= 1 then
+        report("crit.streak", {step = STREAK_STEPS[math.min(tier, #STREAK_STEPS)], count = math.min(count, 99)})
+        local streakSound = NS.Logic.SoundCategory(db, nil, "streak")
+        local shown, _, graphic, played = self:Trigger("streak", false, streakSound, nil,
+            {text = NS.Logic.StreakText(db, tier), tier = tier})
+        if shown then
+            -- The streak replaces only what it really showed or played: its text replaces the kill text,
+            -- its sound the kill sound. A streak that drew or played nothing hides nothing.
+            if db.streakHideKill and graphic then killOpts = {noGraphic = true} end
+            if played then killSound = nil end
         end
     end
     return self:Trigger("kill", false, killSound, victimGUID, killOpts)
@@ -1017,6 +1062,14 @@ api:Register(frame, "ZONE_CHANGED_NEW_AREA")
 api:Register(frame, "PLAYER_REGEN_ENABLED")
 api:Register(frame, "PLAYER_REGEN_DISABLED")
 api:Register(frame, "PLAYER_LOGOUT")
+
+-- Public question for ZenialUI's kill text: does a streak step of Crit replace this kill? Never errors.
+_G.ZenialCrit = _G.ZenialCrit or {}
+_G.ZenialCrit.StreakVersion = 1
+_G.ZenialCrit.StreakReplacesKill = function(victimGUID)
+    local ok, result = pcall(app.StreakReplacesKill, app, victimGUID)
+    return ok and result == true
+end
 
 _G.ZenialAddonPanels = _G.ZenialAddonPanels or {}
 _G.ZenialAddonPanels.ZenialCrit = {
