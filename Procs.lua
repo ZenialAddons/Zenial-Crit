@@ -25,6 +25,7 @@ P.LINE_TAIL = .23        -- a strike's line follows its swing at most this long
 P.LINE_MISS_TAIL = .42   -- a strike's miss line may come later
 P.STRIKES_MAX = 2        -- Windfury Weapon strikes per proc
 local LINE_TAIL, LINE_MISS_TAIL, STRIKES_MAX = P.LINE_TAIL, P.LINE_MISS_TAIL, P.STRIKES_MAX
+local INNATE_RUN = 2   -- main-hand swings in a row with an own spell line: an innate on-hit effect is known
 local MAX_LINES, LINE_KEEP = 24, 1.5
 
 -- spell ID -> family; the only table the event handler touches for a foreign ID.
@@ -78,13 +79,16 @@ function P.NewState()
         nextID = 0,
         lines = {},
         wantLines = false,
+        main = nil,       -- last main-hand swing {at, hadLine, missed, landed}
+        white = nil,      -- own white line that came just before its swing {at, missed, landed}
+        run = 0,          -- consecutive main-hand swings that had an own spell line (innate on-hit effects)
     }
 end
 
 -- Whether cards wait for own combat-log lines (the option is on and the log is ready).
 function P.SetLines(state, enabled)
     state.wantLines = enabled == true
-    if not state.wantLines then state.lines, state.castMark = {}, nil end
+    if not state.wantLines then state.lines, state.castMark, state.main, state.white, state.run = {}, nil, nil, nil, 0 end
 end
 
 local FAMILIES = {"weapon", "totem"}
@@ -278,7 +282,9 @@ local function attachLines(state, result, root, extra, late)
         for _, candidate in ipairs(state.candidates) do
             if candidate.family == "totem" and candidate.anchor == root then skip = 1 end
         end
-        if #list >= 1 + skip and #list <= STRIKES_MAX + skip then
+        -- An innate on-hit effect (a Flametongue totem) writes one more line per landed hit, after the strikes: while
+        -- one is known, more lines are no ambiguity and the strikes are the first ones.
+        if #list >= 1 + skip and (#list <= STRIKES_MAX + skip or state.run >= INNATE_RUN) then
             picked = {}
             for index = 1 + skip, math.min(#list, STRIKES_MAX + skip) do picked[#picked + 1] = list[index] end
         end
@@ -612,7 +618,33 @@ end
 -- hand 0 = main hand. Anything else (ranged 2, off hand) is no anchor.
 function P.OnSwing(state, now, hand, targetRef, period)
     if hand ~= 0 then return nil end
-    return addAnchor(state, now, targetRef, finite(period) and period or nil, true)
+    local family, outcome, reason, extra = addAnchor(state, now, targetRef, finite(period) and period or nil, true)
+    if state.wantLines and finite(now) then
+        local prev = state.main
+        if prev then
+            -- A swing that did not land (its white line is a miss) writes no on-hit line: it leaves the run as it is.
+            if prev.hadLine then
+                state.run = state.run + 1
+            elseif not (prev.missed and not prev.landed) then
+                state.run = 0
+            end
+        end
+        local swing = {at = now}
+        local white = state.white
+        state.white = nil
+        if white and white.at <= now + EPSILON and white.at >= now - SWING_LEAD - EPSILON then
+            swing.missed, swing.landed = white.missed, white.landed
+        end
+        state.main = swing
+        -- Lines stored just before this swing (same frame, other order) belong to it.
+        for _, entry in ipairs(state.lines) do
+            if not entry.spellDone and not entry.cast and entry.kind == "SPELL_DAMAGE"
+                and entry.at <= now + EPSILON and entry.at >= now - SWING_LEAD - EPSILON then
+                entry.spellDone, swing.hadLine = true, true
+            end
+        end
+    end
+    return family, outcome, reason, extra
 end
 
 function P.OnExtraAttack(state, now, family, targetRef, spellID)
@@ -651,8 +683,27 @@ function P.OnLogLine(state, now, kind, line)
             state.castMark = nil
         end
     end
-    lines[#lines + 1] = {at = now, kind = kind, line = line, cast = cast, castAt = cast and now or nil,
+    local entry = {at = now, kind = kind, line = line, cast = cast, castAt = cast and now or nil,
         after = swing and swing.at == now and swing or nil}
+    lines[#lines + 1] = entry
+    local main = state.main
+    if kind == "SWING_MISSED" or kind == "SWING_DAMAGE" then
+        -- the white line of the last main-hand swing (same frame), or of the one whose event is still to come
+        local key = kind == "SWING_MISSED" and "missed" or "landed"
+        if main and now >= main.at - EPSILON and now <= main.at + SWING_LEAD + EPSILON then
+            main[key] = true
+        else
+            local white = state.white
+            if not white or white.at ~= now then
+                white = {at = now}
+                state.white = white
+            end
+            white[key] = true
+        end
+    elseif kind == "SPELL_DAMAGE" and not cast and main
+        and now >= main.at - SWING_LEAD - EPSILON and now <= main.at + LINE_TAIL + EPSILON then
+        entry.spellDone, main.hadLine = true, true
+    end
 end
 
 -- Stormstrike is an anchor like a swing; an own totem cast is remembered per ID.
