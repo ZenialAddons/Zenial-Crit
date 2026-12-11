@@ -49,6 +49,10 @@ local function content(api, result, family, config)
         local spellName = family == families.extra and api:SpellName(result.spellID)
         main = string.upper(spellName or tr(family.name))
         sub = family.sub and string.upper(tr(family.sub)) or ""
+        -- Windfury Weapon and Totem on the same swing: one card for both (their lines cannot be told apart)
+        if result.alsoTotem == true and family == families.weapon then
+            sub = string.upper(tr(family.sub) .. " + " .. tr(families.totem.sub))
+        end
     end
     if config.procPlateGroup and complete and count > 1 then
         sub = (sub ~= "" and sub .. " " or "") .. "×" .. count
@@ -387,7 +391,9 @@ function Plate.New(api, renderer)
             return false
         end
         local family, ref = families[result.family], result.targetRef
-        if not family or config[family.key] ~= true or not ref then return false end
+        local wanted = family and (config[family.key] == true
+            or (result.alsoTotem == true and config[families.totem.key] == true))
+        if not wanted or not ref then return false end
         local anchor, valid = resolve(ref)
         if not valid then
             -- The plate the proc hit is gone (its strike killed the target): the card stands at

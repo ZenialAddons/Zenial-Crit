@@ -275,28 +275,36 @@ local function attachLines(state, result, root, extra, late)
     local list = selectLines(state, fam, root, extra, late)
     result.lineCount = #list
     if fam == "weapon" then
-        -- A totem proc on the same swing writes one more spell line (a shaman's own totem), and it comes first: measured
-        -- 2026-11-29 (Stormstrike, then "Windfury Totem" 199, then the weapon's 446 and 223). The weapon takes the
-        -- strikes after it and leaves the first line to the totem; a single line is the totem's.
-        local skip = 0
+        -- A totem proc on the same swing writes one more spell line (a shaman's own totem), before or after the strikes
+        -- (2026-11-29 after Stormstrike first, 2026-12-11 after white swings both orders) and as unreadable as they are.
+        -- Weapon and totem become one card with all three lines in log order (owner's choice 2026-12-11); the totem's own
+        -- card is dropped.
+        local want = STRIKES_MAX
         for _, candidate in ipairs(state.candidates) do
-            if candidate.family == "totem" and candidate.anchor == root then skip = 1 end
+            if candidate.family == "totem" and candidate.anchor == root and not candidate.merged then
+                candidate.merged = true
+                result.alsoTotem = true
+                want = STRIKES_MAX + 1
+            end
         end
         -- An innate on-hit effect (a Flametongue totem) writes one more line per landed hit, after the strikes: while
-        -- one is known, more lines are no ambiguity and the strikes are the first ones.
-        if #list >= 1 + skip and (#list <= STRIKES_MAX + skip or state.run >= INNATE_RUN) then
+        -- one is known, more lines are no ambiguity and the strikes are the first ones. Any other line more leaves the
+        -- card without figures (never a foreign figure).
+        if #list >= 1 and (#list <= want or state.run >= INNATE_RUN) then
             picked = {}
-            for index = 1 + skip, math.min(#list, STRIKES_MAX + skip) do picked[#picked + 1] = list[index] end
+            for index = 1, math.min(#list, want) do picked[#picked + 1] = list[index] end
         end
+        result.want = want
     elseif #list == 1 then
         picked = list
     end
-    if not picked then result.note = #list == 0 and "none" or "many"; return end
+    if not picked then result.note = #list == 0 and "none" or "many"; result.want = nil; return end
     result.note = "ok"
     local hits = {}
     for _, entry in ipairs(picked) do hits[#hits + 1] = lineHit(entry, fam) end
     result.hits = hits
-    result.complete = #hits == (fam == "weapon" and STRIKES_MAX or 1)
+    result.complete = #hits == (result.want or 1)
+    result.want = nil
     result.confidence = result.confidence == "attack_target" and "line" or result.confidence
 end
 
@@ -513,7 +521,9 @@ local function expireRecords(state, now, inclusive)
     end
     for _, candidate in ipairs(order) do
         local group = groups[candidate]
-        if group and group.hits then
+        if candidate.merged then
+            -- a totem merged into the weapon's card on the same swing has no card of its own
+        elseif group and group.hits then
             group.direct = nil
             if #group.hits == 0 then attachLines(state, group, candidate.anchor, nil, candidate.late) end
             publish(state, group)
@@ -534,7 +544,11 @@ local function expireRecords(state, now, inclusive)
             end
         end
     end
-    state.candidates = retained
+    local kept = {}
+    for _, candidate in ipairs(retained) do
+        if not candidate.merged then kept[#kept + 1] = candidate end
+    end
+    state.candidates = kept
     state.evidence = pendingEvidence
 end
 
