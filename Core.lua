@@ -16,7 +16,7 @@ local function procPlateChanged(unit, plate)
     if app.procPlate then app.procPlate:Invalidate(unit, plate) end
 end
 
-local VERSION = "2.6.3"
+local VERSION = "2.6.4-alpha.1"
 app.version = VERSION
 
 -- Reports an occurrence to ZENIAL Community when it is loaded; stays silent without it, with another API
@@ -721,7 +721,7 @@ function app:ProcResults(now, entry, family, result, reason, lag)
     local record = NS.Procs.DrainFinal(self.procState)
     while record do
         api:Diagnostic("proc_final", record.family, record.status, record.confidence, record.hitCount, record.complete,
-            record.note, record.lineCount, record.late, self.logLinesReady)
+            record.note, record.lineCount, record.late, self.logLinesReady, record.anchorKind, record.ambiguous)
         local shown, where = false, nil
         if self:WantsProcPlate() and self:Allowed("proc") then shown, where = self.procPlate:Present(record, self.db, now) end
         api:Diagnostic("proc_card", record.family, shown, where)
