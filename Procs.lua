@@ -275,7 +275,9 @@ end
 -- The spell lines that follow a swing, in log order: after its white line (a line before it is another hit's), up to
 -- SWING_LEAD before the swing event. Lines of a Stormstrike cast after the swing are that cast's: of its frame's lines
 -- one beside its own is read as the swing's (the swing's proc line comes first); a line unmarked at or after that
--- cast leaves the card ambiguous.
+-- cast leaves the card ambiguous. When the cast's own line already stands before the white line (Stormstrike struck
+-- first in the same frame, his log of 2026-12-20), the cast has its line: its marked lines after the white line are the
+-- swing's and later unmarked lines are not the cast's. Stormstrike writes one line of its own (one weapon in Forever).
 local function swingWindowLines(state, root, late)
     local at = root.at
     local to = at + (late and LINE_MISS_TAIL or LINE_TAIL)
@@ -287,12 +289,19 @@ local function swingWindowLines(state, root, late)
             and ((entry.kind == "SPELL_DAMAGE" and entry.at <= to + EPSILON)
                 or (entry.kind == "SPELL_MISSED" and entry.at <= at + LINE_MISS_TAIL + EPSILON))
     end
+    local ownBefore = false
+    if strike and white then
+        for _, entry in ipairs(state.lines) do
+            if entry.cast and entry.castAt == strike.at and entry.seq < white.seq
+                and (entry.kind == "SPELL_DAMAGE" or entry.kind == "SPELL_MISSED") then ownBefore = true end
+        end
+    end
     local marked, ambiguous = {}, false
     for _, entry in ipairs(state.lines) do
         if inWindow(entry) then
             if entry.cast then
                 if strike and entry.castAt == strike.at then marked[#marked + 1] = entry end
-            elseif strike and entry.at >= strike.at - EPSILON then
+            elseif strike and not ownBefore and entry.at >= strike.at - EPSILON then
                 ambiguous = true
             end
         end
@@ -300,7 +309,7 @@ local function swingWindowLines(state, root, late)
     local keep = #marked == 2 and marked[1] or nil
     local list = {}
     for _, entry in ipairs(state.lines) do
-        if inWindow(entry) and ((not entry.cast) or entry == keep) then list[#list + 1] = entry end
+        if inWindow(entry) and ((not entry.cast) or entry == keep or (ownBefore and entry.castAt == strike.at)) then list[#list + 1] = entry end
     end
     return list, ambiguous
 end
